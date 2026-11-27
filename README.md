@@ -16,3 +16,4 @@ Pengembang: `python3 tools/build.py`, `node tools/test.js`, `python3 tools/shots
 
 Pemasangan dan update: `PANDUAN_DEPLOY.md`.
 # sisin-tkitaw
+# sisin-tkitaw
