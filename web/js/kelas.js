@@ -3,11 +3,17 @@
   var TINGKAT = [['A', 'Tingkat A (usia 4-5 tahun)'], ['B', 'Tingkat B (usia 5-6 tahun, calon SD)']];
   var TITIK = '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="7" cy="5" r="1.8"/><circle cx="13" cy="5" r="1.8"/><circle cx="7" cy="10" r="1.8"/><circle cx="13" cy="10" r="1.8"/><circle cx="7" cy="15" r="1.8"/><circle cx="13" cy="15" r="1.8"/></svg>';
 
+  // Galat ditulis di halaman, agar tidak berakhir sebagai layar kosong tanpa penjelasan.
+  function gagal(w, e, ulang) {
+    w.innerHTML = '<section class="kartu"><h2>Halaman ini gagal dimuat</h2><p>' + UI.esc((e && e.message) || e) + '</p><button type="button" class="tbl">Coba lagi</button></section>';
+    w.querySelector('button').onclick = ulang;
+  }
+
   Halaman.kelas = function (w) {
     var data, dipilih = {}, cari = '';
 
     function muat() {
-      return API.panggil('adminData', {}, 'Memuat kelas').then(function (d) { data = d; dipilih = {}; gambar(); }).catch(function () {});
+      return API.panggil('adminData', {}, 'Memuat kelas').then(function (d) { data = d; dipilih = {}; gambar(); }).catch(function (e) { gagal(w, e, muat); });
     }
 
     function aktif() {
@@ -149,7 +155,7 @@
     var admin = ctx.peran === 'ADMIN';
 
     function muat() {
-      API.panggil('getKenaikan', {}, 'Membuka daftar kenaikan').then(gambar).catch(function () {});
+      API.panggil('getKenaikan', {}, 'Membuka daftar kenaikan').then(gambar).catch(function (e) { gagal(w, e, muat); });
     }
 
     function tujuan(d, tingkat, keputusan) {
