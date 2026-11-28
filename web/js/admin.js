@@ -140,7 +140,10 @@ var Admin = (function () {
     if (hal === 'akun') Sandi.kartu(isi.firstChild);
     if (hal === 'siswa') {
       pasangAkunMassal(isi.firstChild);
-      Dapodik.kartu(isi.firstChild, data, muat);
+      Dapodik.kartu(isi.firstChild, data, function (akun) {
+        if (akun) kredensial = akun;
+        return muat();
+      });
     }
     isi.querySelectorAll('[data-tambah], [data-ubah]').forEach(function (b) {
       b.onclick = function () {
