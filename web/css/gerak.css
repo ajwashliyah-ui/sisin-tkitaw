@@ -149,4 +149,21 @@ label.tbl:focus-within{outline:3px solid var(--emas);outline-offset:2px}
 @keyframes gores{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
 .daftar-sandi code{font-size:1rem;font-weight:700;user-select:all}
 @media (prefers-reduced-motion:reduce){.pengintip *,.ttd-kertas img.tergores{transition:none;animation:none}}
+dialog.lebar{width:min(920px,100% - 16px);max-height:94vh;padding:16px}
+dialog.lebar[open] form{display:flex;flex-direction:column;max-height:calc(94vh - 36px)}
+.imp-daftar{flex:1;min-height:120px;overflow:auto;border:1px solid var(--garis);border-radius:var(--r)}
+.imp-daftar header{position:sticky;top:0;z-index:1;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;background:var(--daun)}
+.imp-daftar h3{margin:0;font-size:1rem}.imp-daftar header label{font-size:.85rem;font-weight:700}
+.imp-daftar header select,.imp-kelas select{width:100%;min-height:40px;padding:4px 8px;font-size:.92rem}.imp-daftar header select{width:auto;min-height:34px}
+.imp-daftar ul{list-style:none;margin:0;padding:0}
+.imp-baris{display:grid;grid-template-columns:24px minmax(0,1fr);gap:4px 12px;align-items:center;padding:12px;border-bottom:1px solid var(--garis)}
+.imp-baris>*:not(input){grid-column:2}
+.imp-baris>input{grid-row:1;width:22px;height:22px;min-height:0;accent-color:var(--hijau)}
+.imp-baris strong{line-height:1.3;overflow-wrap:anywhere}.imp-data{font-size:.82rem;color:var(--redup);font-variant-numeric:tabular-nums}
+.imp-kelas small,.imp-status small{display:block;margin-top:2px;font-size:.78rem;line-height:1.35;color:var(--redup)}
+.imp-status em{display:inline-block;padding:2px 8px;border-radius:8px;background:var(--daun);font-size:.78rem;font-style:normal;font-weight:800}
+.imp-baris.ganda{background:#fff6e0}.imp-baris.ganda em{background:#fde3a0}
+.imp-baris.salah{background:#fdeeea}.imp-baris.salah em{background:#f8d2ca}.imp-baris.salah .imp-status small{color:var(--bata)}
+.imp-ringkas{margin:10px 0 0;font-size:.9rem}
+@media (min-width:760px){.imp-baris{grid-template-columns:24px minmax(0,1.4fr) 205px 180px minmax(0,1.2fr)}.imp-baris>*:not(input){grid-column:auto}}
 @media print{.rayakan,.adegan{display:none!important}}
