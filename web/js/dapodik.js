@@ -16,6 +16,11 @@ var Dapodik = (function () {
     // Excel menyimpan tanggal sebagai jumlah hari sejak 1899-12-30.
     if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
     var s = rapikan(v), m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+    var h = s.match(/^(\d{1,2})[\s-]+([a-z]{3,})[\s-]+(\d{4})$/i);
+    if (h) {
+      var bln = ['jan', 'feb', 'mar', 'apr', 'me', 'jun', 'jul', 'ag', 'sep', 'o', 'nov', 'de'];
+      for (var i = 0; i < 12; i++) if (h[2].toLowerCase().indexOf(bln[i]) === 0) return h[3] + '-' + ('0' + (i + 1)).slice(-2) + '-' + ('0' + h[1]).slice(-2);
+    }
     if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
     return s.slice(0, 10);
   }
@@ -91,32 +96,157 @@ var Dapodik = (function () {
     });
   }
 
-  function ganda(b, siswa) {
-    return siswa.some(function (s) {
-      return (b.nis && s.nis === b.nis) || (s.nama_anak.trim().toLowerCase() === b.nama_anak.toLowerCase() && s.tanggal_lahir === b.tanggal_lahir);
-    });
+  // "Kelompok B3", "Kelas B 3", dan "b3" dianggap rombel yang sama.
+  function kunci(nama) { return String(nama || '').toLowerCase().replace(/\b(kelas|kelompok|rombel|tk)\b/g, '').replace(/[^a-z0-9]/g, ''); }
+
+  function namaBaru(rombel) {
+    var k = kunci(rombel);
+    return /^[ab]\d{0,2}$/.test(k) ? 'Kelas ' + k.toUpperCase() : rombel.replace(/[,|*]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 30);
   }
 
-  function konfirmasi(baris, data, setelah) {
-    var kelas = data.kelas.map(function (k) { return k.nama_kelas; });
-    var dobel = baris.filter(function (b) { return ganda(b, data.siswa); });
-    var asing = baris.filter(function (b) { return kelas.indexOf(b.kelas_aktif) < 0; }).length;
-    UI.dialog('Impor ' + baris.length + ' murid',
-      (dobel.length ? '<div class="peringatan"><p><strong>' + dobel.length + ' data ganda</strong> (NIS sama, atau nama dan tanggal lahir sama): ' + UI.esc(dobel.slice(0, 8).map(function (b) { return b.nama_anak; }).join(', ')) + (dobel.length > 8 ? ', dan lainnya' : '') + '.</p>' +
-        UI.isian({ n: 'duplikat', l: 'Untuk data ganda', t: [['LEWATI', 'Lewati, jangan dimasukkan'], ['PERBARUI', 'Perbarui data yang sudah ada']] }) + '</div>' : '<p>Tidak ada data ganda.</p>') +
-      (asing ? '<p>' + asing + ' baris memakai nama rombel yang belum ada di website.</p>' + UI.isian({ n: 'cadangan', l: 'Masukkan baris itu ke kelas', t: kelas }) : ''),
-      function (f) {
-        var siap = baris.map(function (b) { return Object.assign({}, b, { kelas_aktif: kelas.indexOf(b.kelas_aktif) < 0 ? f.cadangan : b.kelas_aktif }); });
-        return API.panggil('saveImporSiswa', { baris: siap, duplikat: f.duplikat || 'LEWATI' }, 'Mengimpor data murid').then(function (h) {
-          setelah();
-          // Dibuka setelah dialog impor tertutup.
-          setTimeout(function () {
-            UI.dialog('Hasil impor', '<p>' + h.baru + ' murid baru, ' + h.diperbarui + ' diperbarui, ' + h.dilewati + ' dilewati.</p>' +
-              (h.gagal.length ? '<p><strong>' + h.gagal.length + ' gagal:</strong></p><ul>' + h.gagal.map(function (g) { return '<li>' + UI.esc(g) + '</li>'; }).join('') + '</ul>' : ''), function () {}, 'Selesai');
-            document.querySelector('dialog[open] [data-tutup]').remove();
-          }, 50);
+  /** Tentukan kelas tujuan dan status setiap baris sebelum ditampilkan. */
+  function siapkan(baris, data) {
+    var baru = {}, nisDipakai = {}, orangDipakai = {};
+    baris.forEach(function (b, i) {
+      b.no = i;
+      var k = kunci(b.kelas_aktif);
+      var cocok = data.kelas.filter(function (x) { return kunci(x.nama_kelas) === k; })[0];
+      b.asal = b.kelas_aktif;
+      b.tujuan = '';
+      if (k && cocok) b.tujuan = cocok.nama_kelas;
+      else if (k) {
+        baru[k] = baru[k] || { nama_kelas: namaBaru(b.asal), tingkat: /^b\d*$/.test(k) ? 'B' : 'A' };
+        b.tujuan = baru[k].nama_kelas;
+      }
+      var orang = b.nama_anak.toLowerCase() + '|' + b.tanggal_lahir;
+      var lama = data.siswa.filter(function (x) {
+        return (b.nis && x.nis === b.nis) || x.nama_anak.trim().toLowerCase() + '|' + x.tanggal_lahir === orang;
+      })[0];
+      var salah = !b.nis ? 'NIS kosong di berkas' : !/^[LP]$/.test(b.jenis_kelamin) ? 'Jenis kelamin tidak terbaca' :
+        !/^\d{4}-\d{2}-\d{2}$/.test(b.tanggal_lahir) ? 'Tanggal lahir tidak terbaca' :
+        (nisDipakai[b.nis] || orangDipakai[orang]) ? 'Sama dengan baris sebelumnya di berkas' : '';
+      if (b.nis) nisDipakai[b.nis] = true;
+      orangDipakai[orang] = true;
+      if (salah) { b.status = 'salah'; b.ket = salah; }
+      else if (lama) {
+        b.status = 'ganda';
+        b.ket = (lama.nis === b.nis ? 'NIS ' + b.nis + ' sudah ada' : 'Nama dan tanggal lahir sudah ada') + ' (' + lama.nama_anak + ' · ' + lama.kelas_aktif + ')';
+        b.bisaPerbarui = lama.status_siswa === 'Aktif';
+      } else { b.status = 'baru'; b.ket = ''; }
+      b.pilih = b.status === 'baru';
+    });
+    return Object.keys(baru).sort().map(function (k) { return baru[k]; });
+  }
+
+  function lencana(b) {
+    if (b.status === 'salah') return ['salah', 'Tidak bisa dimasukkan'];
+    if (b.status === 'ganda') return ['ganda', b.pilih ? 'Data ganda (diperbarui)' : 'Data ganda (dilewati)'];
+    return ['baru', b.pilih ? 'Murid baru' : 'Tidak dimasukkan'];
+  }
+
+  function konfirmasi(baris, data, selesai) {
+    var kelasBaru = siapkan(baris, data);
+    var pilihanKelas = data.kelas.map(function (k) { return k.nama_kelas; }).concat(kelasBaru.map(function (k) { return k.nama_kelas; }));
+    var sibuk = false;
+    var d = UI.el('dialog');
+    UI.dialog('Impor data murid', '<p class="catatan">' + baris.length + ' baris terbaca dan dikelompokkan menurut rombel. Centang data ganda hanya bila datanya ingin diperbarui.</p>' +
+      '<label class="saklar"><input type="checkbox" class="imp-ortu" checked> Buatkan akun orang tua otomatis</label><div class="imp-daftar"></div><p class="imp-ringkas" role="status"></p>',
+      function () { return kirim(); }, 'Masukkan');
+    d.classList.add('lebar');
+    d.addEventListener('close', function () { d.classList.remove('lebar'); }, { once: true });
+    d.oncancel = function (e) { if (sibuk) e.preventDefault(); };
+    var daftar = d.querySelector('.imp-daftar'), tombol = d.querySelector('.aksi button.tbl:not(.polos)');
+    var ortu = d.querySelector('.imp-ortu');
+
+    function barisHtml(b) {
+      var l = lencana(b), mati = b.status === 'salah' || (b.status === 'ganda' && !b.bisaPerbarui);
+      return '<li class="imp-baris ' + l[0] + '"><input type="checkbox" data-pilih="' + b.no + '" aria-label="Masukkan ' + UI.esc(b.nama_anak) + '"' + (b.pilih ? ' checked' : '') + (mati ? ' disabled' : '') + '>' +
+        '<strong>' + UI.esc(b.nama_anak) + '</strong><span class="imp-data">' + UI.esc([b.nis, b.jenis_kelamin, b.tanggal_lahir].filter(Boolean).join(' · ')) + '</span>' +
+        '<label class="imp-kelas"><select data-kelas="' + b.no + '" aria-label="Kelas untuk ' + UI.esc(b.nama_anak) + '">' + UI.opsi([['', 'Pilih kelas']].concat(pilihanKelas.map(function (n) { return [n, n]; })), b.tujuan) + '</select>' +
+        '<small>' + (b.asal ? 'Di berkas: ' + UI.esc(b.asal) : 'Rombel kosong di berkas') + '</small></label>' +
+        '<span class="imp-status"><em>' + l[1] + '</em>' + (b.ket ? '<small>' + UI.esc(b.ket) + '</small>' : '') + '</span></li>';
+    }
+
+    function gambar() {
+      var gulir = daftar.scrollTop;
+      var grup = [''].concat(pilihanKelas.slice().sort(function (x, y) { return x.localeCompare(y, 'id', { numeric: true }); }));
+      daftar.innerHTML = grup.map(function (nama) {
+        var isi = baris.filter(function (b) { return b.tujuan === nama; });
+        if (!isi.length) return '';
+        var baru = kelasBaru.filter(function (k) { return k.nama_kelas === nama; })[0];
+        return '<section><header><h3>' + UI.esc(nama || 'Belum ada kelas') + ' · ' + isi.length + ' anak</h3>' +
+          (baru ? '<label>Kelas baru, tingkat <select data-tingkat="' + UI.esc(nama) + '">' + UI.opsi([['A', 'A'], ['B', 'B']], baru.tingkat) + '</select></label>' : '') +
+          '</header><ul>' + isi.map(barisHtml).join('') + '</ul></section>';
+      }).join('');
+      daftar.scrollTop = gulir;
+      ringkas();
+    }
+
+    function terpilih() { return baris.filter(function (b) { return b.pilih; }); }
+
+    function ringkas() {
+      var n = terpilih().length;
+      var tanpaKelas = terpilih().filter(function (b) { return !b.tujuan; }).length;
+      var lewat = baris.filter(function (b) { return b.status === 'ganda' && !b.pilih; }).length;
+      var rusak = baris.filter(function (b) { return b.status === 'salah'; }).length;
+      d.querySelector('.imp-ringkas').textContent = n + ' murid akan dimasukkan · ' + lewat + ' data ganda dilewati' +
+        (rusak ? ' · ' + rusak + ' baris bermasalah' : '') + (tanpaKelas ? ' · pilih kelas untuk ' + tanpaKelas + ' murid' : '');
+      tombol.textContent = 'Masukkan ' + n + ' murid' + (ortu.checked ? ' + akun ortu' : '');
+      tombol.disabled = !n || !!tanpaKelas;
+    }
+
+    daftar.onchange = function (e) {
+      var t = e.target;
+      if (t.dataset.tingkat !== undefined) {
+        kelasBaru.forEach(function (k) { if (k.nama_kelas === t.dataset.tingkat) k.tingkat = t.value; });
+        return;
+      }
+      if (t.dataset.pilih !== undefined) baris[t.dataset.pilih].pilih = t.checked;
+      if (t.dataset.kelas !== undefined) baris[t.dataset.kelas].tujuan = t.value;
+      gambar();
+    };
+    ortu.onchange = ringkas;
+
+    // Dikirim bertahap agar satu permintaan tidak melewati batas waktu Apps Script.
+    function kirim() {
+      var siap = terpilih(), total = { baru: 0, diperbarui: 0, dilewati: 0, kelas_dibuat: [], gagal: [], akun: [] };
+      var buatOrtu = ortu.checked ? 'YA' : '';
+      sibuk = true;
+      d.querySelector('[data-tutup]').disabled = true;
+      var rantai = Promise.resolve();
+      for (var i = 0; i < siap.length; i += 15) (function (potong, mulai) {
+        rantai = rantai.then(function () {
+          return API.panggil('saveImporSiswa', {
+            buat_ortu: buatOrtu,
+            kelas_baru: kelasBaru.filter(function (k) { return potong.some(function (b) { return b.tujuan === k.nama_kelas; }); }),
+            baris: potong.map(function (b) {
+              return { nis: b.nis, nama_anak: b.nama_anak, jenis_kelamin: b.jenis_kelamin, tanggal_lahir: b.tanggal_lahir, kelas_aktif: b.tujuan, perbarui: b.status === 'ganda' };
+            })
+          }, 'Mengimpor ' + Math.min(mulai + 15, siap.length) + ' dari ' + siap.length + ' murid').then(function (h) {
+            Object.keys(total).forEach(function (k) { total[k] = Array.isArray(total[k]) ? total[k].concat(h[k]) : total[k] + h[k]; });
+          });
         });
-      }, 'Impor');
+      })(siap.slice(i, i + 15), i);
+      var akhiri = function (putus) {
+        sibuk = false;
+        selesai(total.akun.length ? total.akun : null);
+        // Dibuka setelah dialog impor tertutup.
+        setTimeout(function () { laporan(total, putus); }, 50);
+      };
+      return rantai.then(function () { akhiri(false); }, function () { akhiri(true); });
+    }
+
+    gambar();
+  }
+
+  function laporan(h, putus) {
+    UI.dialog('Hasil impor', (putus ? '<p class="peringatan">Impor terhenti di tengah jalan. Unggah berkas yang sama lagi; yang sudah masuk akan ditandai data ganda.</p>' : '') +
+      '<p>' + h.baru + ' murid baru, ' + h.diperbarui + ' diperbarui, ' + h.dilewati + ' dilewati.</p>' +
+      (h.kelas_dibuat.length ? '<p>Kelas baru: ' + UI.esc(h.kelas_dibuat.join(', ')) + '. Tetapkan wali kelasnya di menu Kelas.</p>' : '') +
+      (h.akun.length ? '<p>' + h.akun.length + ' akun orang tua dibuat. Daftar loginnya ada di menu Siswa.</p>' : '') +
+      (h.gagal.length ? '<p><strong>' + h.gagal.length + ' gagal:</strong></p><ul>' + h.gagal.map(function (g) { return '<li>' + UI.esc(g) + '</li>'; }).join('') + '</ul>' : ''),
+      function () {}, 'Selesai');
+    document.querySelector('dialog[open] [data-tutup]').remove();
   }
 
   function kartu(halaman, data, setelah) {
