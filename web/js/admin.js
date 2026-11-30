@@ -8,7 +8,7 @@ var Admin = (function () {
     tanggal = Aplikasi.sekolah().hari_ini;
     API.panggil('listSiswa').then(function (h) {
       ctx = Portal.konteks('ADMIN', h);
-      Aplikasi.kerangka([['rekap', 'Rekap'], ['akun', 'Akun'], ['siswa', 'Siswa'], ['kelas', 'Kelas'], ['naik', 'Naik Kelas'], ['hadir', 'Hadir'], ['rapor', 'Rapor'], ['master', 'Master'], ['atur', 'Sekolah']], hal, function (n) { hal = n; gambar(); });
+      Aplikasi.kerangka([['rekap', 'Rekap'], ['akun', 'Akun'], ['siswa', 'Siswa'], ['kelas', 'Kelas'], ['naik', 'Naik Kelas'], ['hadir', 'Hadir'], ['rapor', 'Rapor'], ['capaian', 'Capaian'], ['ekskul', 'Ekskul'], ['master', 'Master'], ['atur', 'Sekolah']], hal, function (n) { hal = n; gambar(); });
       muat();
     }).catch(function () {});
   }
@@ -130,7 +130,7 @@ var Admin = (function () {
   }
 
   function gambar() {
-    if (['hadir', 'rapor', 'kelas', 'naik'].indexOf(hal) >= 0) {
+    if (['hadir', 'rapor', 'capaian', 'ekskul', 'kelas', 'naik'].indexOf(hal) >= 0) {
       // Daftar siswa diperbarui dulu karena bisa berubah di halaman Kelas.
       return API.panggil('listSiswa').then(function (h) { ctx = Portal.konteks('ADMIN', h); Portal.tampil(hal, ctx); }).catch(function () {});
     }
