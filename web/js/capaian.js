@@ -18,16 +18,39 @@
   function usia(tingkat) { return tingkat === 'A' ? '4–5 Tahun' : '5–6 Tahun'; }
   function tglPanjang(t) { return t ? new Date(t + 'T00:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : ''; }
 
+  // Sama dengan gabungNilai_ di server: isian guru menang, sisanya dari catatan.
+  function efektif(d) {
+    var i = d.isi, b = d.bukti, h = Object.assign({}, i, { atp: Object.assign({}, i.atp) });
+    d.indikator.forEach(function (a) { if (!h.atp[a.kode] && b.ceklis[a.kode]) h.atp[a.kode] = b.ceklis[a.kode].usul; });
+    h.kaih = b.kebiasaan.map(function (x, n) { return i.kaih[n] || x.usul; });
+    var otomatis = dariCatatan(d);
+    Object.keys(otomatis).forEach(function (k) { h[k] = h[k] || otomatis[k]; });
+    h.menonjol = i.menonjol || b.pantauan.menonjol.join('\n');
+    h.perhatian = i.perhatian || b.pantauan.perhatian.join('\n');
+    return h;
+  }
+
+  function dariCatatan(d) {
+    var a = d.bukti.antro, h = d.bukti.hadir, o = {};
+    if (a) { o.tb = String(a.tb); o.bb = String(a.bb); }
+    if (h.total) { o.sakit = String(h.sakit); o.izin = String(h.izin); o.alpa = String(h.alpa); }
+    return o;
+  }
+
+  function butirTeks(teks) {
+    return String(teks || '').split('\n').map(function (x) { return x.replace(/^\s*[•\-]\s*/, '').trim(); }).filter(Boolean);
+  }
+
   // Aturan yang sama dengan hasilElemen_ di server.
   function hasil(d, elemen) {
-    var list = d.indikator.filter(function (a) { return a.elemen === elemen; }), n = { C: 0, B: 0, SB: 0 };
-    list.forEach(function (a) { var v = d.isi.atp[a.kode]; if (v) n[v]++; });
+    var list = d.indikator.filter(function (a) { return a.elemen === elemen; }), n = { C: 0, B: 0, SB: 0 }, nilai = efektif(d).atp;
+    list.forEach(function (a) { var v = nilai[a.kode]; if (v) n[v]++; });
     var dinilai = n.C + n.B + n.SB, rata = dinilai ? (n.C + 2 * n.B + 3 * n.SB) / dinilai : 0;
     return { n: n, dinilai: dinilai, total: list.length, predikat: !list.length || dinilai < Math.ceil(list.length / 2) ? '' : rata >= 2.5 ? 'SB' : rata >= 1.75 ? 'B' : 'C' };
   }
 
   function lengkapiIsi(d) {
-    var i = d.isi, baru = !d.tersimpan, b = d.bukti;
+    var i = d.isi;
     i.atp = i.atp || {};
     i.refleksi = i.refleksi || {};
     i.ekskul = i.ekskul || {};
@@ -38,13 +61,72 @@
       i[x[0]] = i[x[0]] || [];
       while (i[x[0]].length < x[1]) i[x[0]].push('');
     });
-    ['tb', 'bb', 'sakit', 'izin', 'alpa', 'saran', 'kesimpulan', 'tanggal', 'nip_guru'].forEach(function (k) { i[k] = i[k] || ''; });
-    // Angka dari catatan harian hanya mengisi laporan yang belum pernah disimpan.
-    if (baru) {
-      if (b.antro) { i.tb = b.antro.tb; i.bb = b.antro.bb; }
-      if (b.hadir.total) { i.sakit = String(b.hadir.sakit); i.izin = String(b.hadir.izin); i.alpa = String(b.hadir.alpa); }
-      i.tanggal = Aplikasi.sekolah().hari_ini;
+    ['tb', 'bb', 'sakit', 'izin', 'alpa', 'menonjol', 'perhatian', 'saran', 'kesimpulan', 'tanggal', 'nip_guru'].forEach(function (k) { i[k] = i[k] || ''; });
+    if (!d.tersimpan) i.tanggal = Aplikasi.sekolah().hari_ini;
+  }
+
+  function barisRekapKaih(d) {
+    return d.bukti.kebiasaan.map(function (x, n) {
+      return '<tr><td>' + e(d.acuan.kebiasaan[n]) + '</td><td>' + (x.hari ? x.ya + ' dari ' + x.hari + ' hari' : '-') + '</td><td>' + (x.hari ? x.persen + '%' : '-') + '</td></tr>';
+    }).join('');
+  }
+
+  function daftarMateri(d) {
+    var m = d.bukti.pantauan.materi;
+    var kolom = function (judul, list, kosong) {
+      return '<div><h3>' + judul + '</h3>' + (list.length ? '<ul>' + list.map(function (x) {
+        return '<li><strong>' + e(x.item) + '</strong> (' + e(x.kategori) + '): ' + e(x.status) + ', ' + e(tglPanjang(x.tanggal)) + '</li>';
+      }).join('') + '</ul>' : '<p>' + kosong + '</p>') + '</div>';
+    };
+    return kolom('3 Materi Unggul', m.unggul, 'Belum ada materi berstatus Lancar.') + kolom('3 Materi Perlu Diperhatikan', m.perlu, 'Tidak ada materi yang tertinggal pada catatan terakhir.');
+  }
+
+  function adaMateri(d) {
+    var m = d.bukti.pantauan.materi;
+    return m.unggul.length + m.perlu.length > 0;
+  }
+
+  function rekapLayar(d) {
+    var h = d.bukti.hadir;
+    var tabel = function (kepala, badan) {
+      return '<div class="geser"><table><thead><tr>' + kepala.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + badan + '</tbody></table></div>';
+    };
+    return '<h2>Rekap tracking harian</h2><h3>7 Kebiasaan (diisi orang tua)</h3>' +
+      (d.bukti.kebiasaan[0].hari ? tabel(['Kebiasaan', 'Tercatat', 'Persentase'], barisRekapKaih(d)) : '<p class="catatan">Belum ada catatan 7 KAIH pada semester ini.</p>') +
+      '<h3>Materi harian (menurut catatan terakhir)</h3>' +
+      (adaMateri(d) ? '<div class="cp-pantau-layar">' + daftarMateri(d) + '</div>' : '<p class="catatan">Belum ada materi harian pada semester ini.</p>') +
+      '<h3>Kehadiran</h3><p>' + (h.total ? 'Hadir ' + (h.total - h.sakit - h.izin - h.alpa) + ' dari ' + h.total + ' hari tercatat. Sakit ' + h.sakit + ', izin ' + h.izin + ', alpa ' + h.alpa + '.' : 'Belum ada daftar hadir pada semester ini.') + '</p>';
+  }
+
+  function pantauan(d) {
+    var i = efektif(d);
+    var kolom = function (judul, teks) {
+      var l = butirTeks(teks);
+      return '<div><h3>' + judul + '</h3>' + (l.length ? '<ul>' + l.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul>' : '<p class="catatan">Belum ada yang bisa ditampilkan.</p>') + '</div>';
+    };
+    return '<h2>Dari catatan harian semester ini</h2><div class="cp-pantau-layar">' + kolom('Paling menonjol', i.menonjol) + kolom('Perlu diperhatikan', i.perhatian) + '</div>' +
+      '<p class="catatan">Dihitung dari 7 KAIH (minimal 10 hari). Bisa ditulis ulang di tab Saran & pengesahan.</p>';
+  }
+
+  // Baris nilai yang bisa terisi sendiri: sebutkan asal nilainya dan sediakan jalan kembali.
+  function barisNilai(d, grup, kunci) {
+    var x, judul, ket, pilihan, auto, sumber;
+    if (grup === 'atp') {
+      x = d.indikator.filter(function (a) { return a.kode === kunci; })[0];
+      var c = d.bukti.ceklis[kunci];
+      judul = '<b>' + e(x.kode) + '</b> ' + e(x.teks);
+      ket = c ? 'Ceklis: ' + e(c.terakhir.toLowerCase()) + ', ' + e(UI.tanggal(c.tanggal)) + ' (' + (c.muncul + c.belum) + ' pengamatan)' : '';
+      pilihan = ['C', 'B', 'SB']; auto = c ? c.usul : ''; sumber = 'ceklis';
+    } else {
+      var k = d.bukti.kebiasaan[kunci];
+      judul = e(d.acuan.kebiasaan[kunci]);
+      ket = k.hari ? 'Orang tua mencatat ' + k.ya + ' dari ' + k.hari + ' hari (' + k.persen + '%)' + (Number(kunci) === 4 ? ', dari kolom gemar belajar' : '') : 'Belum ada catatan dari orang tua';
+      pilihan = ['A', 'B', 'C', 'D']; auto = k.usul; sumber = '7 KAIH';
     }
+    var manual = d.isi[grup][kunci];
+    var asal = manual ? 'Diisi guru.' + (auto && auto !== manual ? ' Dari ' + sumber + ': ' + auto + '. <button type="button" class="teks-tbl" data-otomatis="' + grup + '|' + e(kunci) + '">Pakai ' + auto + '</button>' : '') : auto ? 'Otomatis dari ' + sumber + '.' : '';
+    return '<div class="cp-baris" data-baris="' + grup + '|' + e(kunci) + '"><div><p>' + judul + '</p>' + (ket ? '<small>' + ket + '</small>' : '') + (asal ? '<small class="cp-asal">' + asal + '</small>' : '') + '</div>' +
+      UI.segmen(grup + '|' + kunci, pilihan, manual || auto, 'cp-nilai') + '</div>';
   }
 
   function grafik(d) {
@@ -81,18 +163,14 @@
   }
 
   function panelElemen(d) {
-    var usul = Object.keys(d.bukti.ceklis).filter(function (k) { return !d.isi.atp[k] && d.indikator.some(function (a) { return a.kode === k; }); }).length;
-    var kepala = '<section class="kartu"><p>C: masih dibimbing. B: mandiri, belum konsisten. SB: konsisten dan bisa memberi contoh. Ketuk pilihan yang sama sekali lagi untuk mengosongkan.</p>' +
-      (usul ? '<button type="button" class="tbl polos" data-usul="atp">Isi ' + usul + ' indikator kosong dari ceklis</button><p class="catatan">Sudah muncul diusulkan B, belum muncul diusulkan C. SB tetap Anda tentukan.</p>' : '') + '</section>';
+    var kepala = '<section class="kartu"><p>C: masih dibimbing. B: mandiri, belum konsisten. SB: konsisten dan bisa memberi contoh.</p>' +
+      '<p class="catatan">Nilai terisi sendiri dari ceklis: belum muncul C, sudah muncul B, muncul tiga kali berturut-turut SB. Pilih nilai lain untuk mengubahnya, atau isi sendiri indikator yang belum punya ceklis.</p></section>';
     return kepala + ELEMEN.map(function (el, n) {
       var a = d.acuan.elemen[el];
       var isi = a.sub.map(function (sub, i) {
         var list = d.indikator.filter(function (x) { return x.elemen === el && x.sub === i + 1; });
         if (!list.length) return '';
-        return '<h3 class="cp-sub">Subelemen ' + (i + 1) + '</h3><p class="catatan">' + e(sub[1]) + '</p>' + list.map(function (x) {
-          var c = d.bukti.ceklis[x.kode];
-          return baris('atp|' + x.kode, '<b>' + e(x.kode) + '</b> ' + e(x.teks), c ? 'Ceklis: ' + e(c.terakhir.toLowerCase()) + ', ' + e(UI.tanggal(c.tanggal)) + ' (' + (c.muncul + c.belum) + ' pengamatan)' : '', ['C', 'B', 'SB'], d.isi.atp[x.kode]);
-        }).join('');
+        return '<h3 class="cp-sub">Subelemen ' + (i + 1) + '</h3><p class="catatan">' + e(sub[1]) + '</p>' + list.map(function (x) { return barisNilai(d, 'atp', x.kode); }).join('');
       }).join('');
       return '<section class="kartu"><h2>' + (n + 1) + '. ' + e(a.nama) + '</h2>' + (isi || UI.kosong('Tidak ada indikator aktif. Periksa tab Master_ATP.')) +
         catatanElemen(d, el) + teksPanjang('refleksi|' + el, 'Refleksi guru', d.isi.refleksi[el] || '', 5, 1500) + '</section>';
@@ -100,17 +178,13 @@
   }
 
   function panelProjek(d) {
-    var a = d.acuan, k = d.bukti.kebiasaan;
-    var usul = k.filter(function (x, i) { return x.usul && !d.isi.kaih[i]; }).length;
+    var a = d.acuan;
     var grup = function (judul, kunci, list, pilihan) {
       return '<section class="kartu"><h2>' + judul + '</h2>' + list.map(function (x, i) { return baris(kunci + '|' + i, e(x[0]), e(x[1]), pilihan, d.isi[kunci][i]); }).join('') + '</section>';
     };
     return grup('Projek / kokurikuler: 8 dimensi profil lulusan', 'dimensi', a.dimensi, ['C', 'B', 'SB']) +
-      '<section class="kartu"><h2>7 Kebiasaan Anak Indonesia Hebat</h2><p>A: amat baik. B: baik. C: cukup. D: kurang.</p>' +
-      (usul ? '<button type="button" class="tbl polos" data-usul="kaih">Isi ' + usul + ' kebiasaan kosong dari catatan 7 KAIH</button><p class="catatan">A bila tercatat 85% hari atau lebih, B 70%, C 50%, di bawahnya D.</p>' : '') +
-      a.kebiasaan.map(function (n, i) {
-        return baris('kaih|' + i, e(n), k[i].hari ? 'Tercatat ' + k[i].ya + ' dari ' + k[i].hari + ' hari (' + k[i].persen + '%)' + (i === 4 ? ', dari kolom gemar belajar' : '') : 'Belum ada catatan harian', ['A', 'B', 'C', 'D'], d.isi.kaih[i]);
-      }).join('') + '</section>' +
+      '<section class="kartu"><h2>7 Kebiasaan Anak Indonesia Hebat</h2><p>A: amat baik. B: baik. C: cukup. D: kurang.</p><p class="catatan">Terisi sendiri dari catatan orang tua bila sudah 10 hari atau lebih: A mulai 85%, B 70%, C 50%, di bawahnya D. Guru boleh mengubahnya.</p>' +
+      a.kebiasaan.map(function (n, i) { return barisNilai(d, 'kaih', i); }).join('') + '</section>' +
       grup('Pengalaman pembelajaran mendalam', 'mendalam', a.mendalam, ['C', 'B', 'SB']) +
       panelEkskul(d);
   }
@@ -142,11 +216,15 @@
   }
 
   function panelAkhir(d) {
-    var i = d.isi, h = d.bukti.hadir, an = d.bukti.antro;
-    var angka = function (n, l) { return UI.isian({ n: n, l: l, attr: 'inputmode="decimal"' }, i[n]); };
+    var i = d.isi, h = d.bukti.hadir, an = d.bukti.antro, auto = dariCatatan(d), pt = d.bukti.pantauan;
+    var angka = function (n, l) { return UI.isian({ n: n, l: l, attr: 'inputmode="decimal"' + (auto[n] !== undefined ? ' placeholder="Otomatis: ' + e(auto[n]) + '"' : '') }, i[n]); };
+    var ringkas = function (n, judul) {
+      return teksPanjang(n, judul + ': tulis sendiri bila ingin mengganti', i[n], 3, 600) + '<p class="catatan">Otomatis: ' + e(pt[n].join('; ') || 'belum ada data yang cukup') + '</p>';
+    };
     return '<section class="kartu"><h2>Pertumbuhan dan kehadiran</h2><div class="kisi">' + angka('tb', 'Tinggi badan (cm)') + angka('bb', 'Berat badan (kg)') + angka('sakit', 'Sakit (hari)') + angka('izin', 'Izin (hari)') + angka('alpa', 'Alpa (hari)') + '</div>' +
       '<p class="catatan">' + (an ? 'Pengukuran terakhir ' + e(UI.bulan(an.periode)) + ': ' + e(an.tb) + ' cm, ' + e(an.bb) + ' kg. ' : 'Belum ada pengukuran semester ini. ') +
-      (h.total ? 'Daftar hadir: ' + h.total + ' hari tercatat, sakit ' + h.sakit + ', izin ' + h.izin + ', alpa ' + h.alpa + '.' : 'Belum ada daftar hadir semester ini.') + '</p></section>' +
+      (h.total ? 'Daftar hadir: ' + h.total + ' hari tercatat, sakit ' + h.sakit + ', izin ' + h.izin + ', alpa ' + h.alpa + '.' : 'Belum ada daftar hadir semester ini.') + ' Kolom yang dikosongkan memakai angka otomatis ini.</p></section>' +
+      '<section class="kartu"><h2>Menonjol dan perlu diperhatikan</h2>' + ringkas('menonjol', 'Paling menonjol') + ringkas('perhatian', 'Perlu diperhatikan') + '</section>' +
       '<section class="kartu"><h2>Saran dan kesimpulan untuk orang tua</h2><p>Draf disusun dari nilai yang sudah Anda isi. Baca ulang dan sesuaikan dengan pengamatan Anda sebelum dicetak.</p>' +
       '<button type="button" class="tbl" data-susun>Susun draf dari nilai</button><p class="catatan">Mengisi refleksi tiap elemen, saran di rumah, dan kesimpulan.</p>' +
       teksPanjang('saran', 'Saran dan rekomendasi kegiatan di rumah', i.saran, 8, 2500) + teksPanjang('kesimpulan', 'Kesimpulan akhir', i.kesimpulan, 6, 1800) +
@@ -158,7 +236,7 @@
 
   /** Susunan cetak mengikuti urutan buku laporan sekolah. Tiap bagian .cp-hal mengisi satu lembar. */
   function lembar(d, kertas) {
-    var s = d.siswa, i = d.isi, a = d.acuan, sek = Aplikasi.sekolah(), smt = romawi(d.semester);
+    var s = d.siswa, i = efektif(d), a = d.acuan, sek = Aplikasi.sekolah(), smt = romawi(d.semester);
     var kelompok = 'Kelompok ' + d.tingkat, k = KERTAS[kertas];
     var hal = function (isi, kelas) { return '<section class="cp-hal ' + (kelas || '') + '">' + isi + '</section>'; };
     var judul = function (no, teks) { return '<h2 class="cp-judul">' + (no ? '<b>' + no + '</b>' : '') + '<span>' + teks + '</span></h2>'; };
@@ -235,11 +313,18 @@
       return '<div class="cp-' + el + '"><p>' + e(a.elemen[el].nama) + '</p><strong>' + (h.predikat ? SEBUT[h.predikat] : 'Belum cukup data') + '</strong><p>SB ' + h.n.SB + ' · B ' + h.n.B + ' · C ' + h.n.C + '</p></div>';
     }).join('') + '</div>';
     var butir = String(i.saran || '').split('\n').map(function (x) { return x.replace(/^\s*[•\-]\s*/, '').trim(); }).filter(Boolean);
-    // Bila tulisannya panjang, ekskul dan ringkasan mendapat lembar sendiri-sendiri.
-    var panjang = String(saranEkskul || '').length + String(i.saran || '').length + String(i.kesimpulan || '').length > 1800;
-    var minatSaran = (panjang ? hal(ekskul) : '') + hal((panjang ? '' : ekskul) + judul(8, 'Ringkasan Capaian, Saran, dan Kesimpulan') + kartuHasil +
+    var kolomPantau = function (judul, teks) {
+      var l = butirTeks(teks);
+      return '<div><h3>' + judul + '</h3>' + (l.length ? '<ul>' + l.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul>' : '<p>-</p>') + '</div>';
+    };
+    var pantau = i.menonjol || i.perhatian ? '<div class="cp-pantau">' + kolomPantau('Paling Menonjol', i.menonjol) + kolomPantau('Perlu Diperhatikan', i.perhatian) + '</div>' : '';
+    var rekap = judul(8, 'Rekap Pemantauan Harian') + '<h3>7 Kebiasaan Anak Indonesia Hebat (catatan orang tua)</h3>' +
+      (d.bukti.kebiasaan[0].hari ? tabel(['Kebiasaan', 'Tercatat', 'Persentase'], barisRekapKaih(d), 'cp-atp cp-angka') : '<p>Belum ada catatan 7 Kebiasaan pada semester ini.</p>') +
+      '<h3>Materi Harian di Sekolah (menurut catatan terakhir)</h3>' +
+      (adaMateri(d) ? '<div class="cp-pantau">' + daftarMateri(d) + '</div>' : '<p>Belum ada materi harian pada semester ini.</p>');
+    var minatSaran = hal(ekskul + rekap) + hal(judul(9, 'Ringkasan Capaian, Saran, dan Kesimpulan') + kartuHasil + pantau +
       '<h3>Saran kegiatan bersama di rumah</h3>' + (butir.length ? '<ul class="cp-saran">' + butir.map(function (x) { return '<li>' + e(x) + '</li>'; }).join('') + '</ul>' : '<p>-</p>') +
-      kotakTeks('Kesimpulan', i.kesimpulan, 'cp-simpul'));
+      kotakTeks('Kesimpulan', i.kesimpulan, 'cp-simpul'), 'cp-ring');
 
     // Foto ketiga elemen dikumpulkan di lembar pengesahan, satu baris per elemen.
     var dokumentasi = '<h3>Dokumentasi Kegiatan Belajar</h3><div class="cp-foto">' + ELEMEN.map(function (el) {
@@ -249,7 +334,7 @@
       }).join('');
     }).join('') + '</div>';
 
-    var sah = hal(judul(9, 'Presensi, Tanggapan Orang Tua, dan Pengesahan') + '<div class="cp-hadir">' + [['Sakit', i.sakit], ['Izin', i.izin], ['Alpa / Tanpa Keterangan', i.alpa]].map(function (x) {
+    var sah = hal(judul(10, 'Presensi, Tanggapan Orang Tua, dan Pengesahan') + '<div class="cp-hadir">' + [['Sakit', i.sakit], ['Izin', i.izin], ['Alpa / Tanpa Keterangan', i.alpa]].map(function (x) {
       return '<div><p>' + x[0] + '</p><strong>' + e(x[1] || '....') + '</strong><p>hari</p></div>';
     }).join('') + '</div>' + dokumentasi + '<div class="cp-tanggapan"><h3>Catatan / Tanggapan Orang Tua / Wali Murid</h3><div></div></div><div class="cp-ttd dua-kolom">' + ttd('Mengetahui,', 'Orang Tua / Wali Murid', '') +
       ttd(tempatTanggal, 'Guru ' + kelompok, d.wali, d.ttd.wali, 'NIP / NUPTK: ' + e(i.nip_guru || '........................')) + '</div><div class="cp-ttd">' + kepsek('Mengesahkan,') + '</div>', 'cp-sah');
@@ -266,7 +351,7 @@
       var target = tinggiMm * 96 / 25.4;
       wadah.querySelectorAll('.cp-hal').forEach(function (h) {
         // Di lembar pengesahan sisa ruang diberikan ke foto, bukan ke huruf.
-        var bawah = k[3] * 0.7, atas = k[3] * (h.classList.contains('cp-sah') ? 1 : 1.3);
+        var bawah = k[3] * 0.7, atas = k[3] * (h.classList.contains('cp-sah') ? 1 : h.classList.contains('cp-ring') ? 1.5 : 1.3);
         h.style.minHeight = '0';
         h.style.fontSize = k[3] + 'pt';
         // Foto dikecilkan lebih dulu sebelum hurufnya.
@@ -367,7 +452,7 @@
     function gambar() {
       var wadah = w.querySelector('.cp-isi'), d = data;
       var panel = { diri: panelDiri, elemen: panelElemen, projek: panelProjek, foto: panelFoto, akhir: panelAkhir };
-      wadah.innerHTML = '<section class="kartu cp-grafik">' + grafik(d) + '</section><div class="tab" role="group" aria-label="Bagian laporan">' +
+      wadah.innerHTML = '<section class="kartu cp-grafik">' + grafik(d) + '</section><section class="kartu cp-ringkas">' + pantauan(d) + '</section><section class="kartu cp-rekap">' + rekapLayar(d) + '</section><div class="tab" role="group" aria-label="Bagian laporan">' +
         TAB.map(function (t) { return '<button type="button" data-tab="' + t[0] + '" aria-pressed="' + (t[0] === tab) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
         TAB.map(function (t) { return '<div class="cp-panel" data-panel="' + t[0] + '"' + (t[0] === tab ? '' : ' hidden') + '>' + panel[t[0]](d) + '</div>'; }).join('') +
         '<div class="cp-aksi"><p role="status"></p><button type="button" class="tbl" data-simpan>Simpan</button><label class="cp-kertas">Kertas <select name="kertas" aria-label="Ukuran kertas">' + UI.opsi([['F4', 'F4'], ['A4', 'A4'], ['F5', 'F5']], kertasTersimpan()) + '</select></label><button type="button" class="tbl polos" data-cetak>Cetak / PDF</button></div>';
@@ -391,6 +476,20 @@
       else data.isi[nama] = nilai;
       ubah();
       if (p[0] === 'atp') w.querySelector('.cp-grafik').innerHTML = grafik(data);
+      if (nama === 'menonjol' || nama === 'perhatian') w.querySelector('.cp-ringkas').innerHTML = pantauan(data);
+      if (p[0] === 'atp' || p[0] === 'kaih') segarkanBaris(p[0], p[1]);
+    }
+
+    function segarkanBaris(grup, kunci) {
+      var lama = w.querySelector('[data-baris="' + grup + '|' + kunci + '"]');
+      if (!lama) return;
+      var fokus = lama.contains(document.activeElement);
+      var wadah = document.createElement('div');
+      wadah.innerHTML = barisNilai(data, grup, kunci);
+      var baru = wadah.firstChild;
+      lama.replaceWith(baru);
+      var pilih = baru.querySelector('input:checked');
+      if (fokus && pilih) pilih.focus({ preventScroll: true });
     }
 
     function segarkan(namaPanel) {
@@ -479,15 +578,8 @@
           tab = b.dataset.tab;
           wadah.querySelectorAll('[data-tab]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); });
           wadah.querySelectorAll('[data-panel]').forEach(function (x) { x.hidden = x.dataset.panel !== tab; });
-        } else if (b.dataset.usul === 'atp') {
-          data.indikator.forEach(function (x) { var c = data.bukti.ceklis[x.kode]; if (c && !data.isi.atp[x.kode]) data.isi.atp[x.kode] = c.usul; });
-          segarkan('elemen');
-          wadah.querySelector('.cp-grafik').innerHTML = grafik(data);
-          ubah();
-        } else if (b.dataset.usul === 'kaih') {
-          data.bukti.kebiasaan.forEach(function (x, n) { if (x.usul && !data.isi.kaih[n]) data.isi.kaih[n] = x.usul; });
-          segarkan('projek');
-          ubah();
+        } else if (b.dataset.otomatis) {
+          catat(b.dataset.otomatis, '');
         } else if (b.hasAttribute('data-susun')) susun();
         else if (b.hasAttribute('data-hapus-foto')) unggah(b.closest('[data-slot]').dataset.slot, '').catch(function () {});
         else if (b.hasAttribute('data-simpan')) simpan().catch(function () {});
