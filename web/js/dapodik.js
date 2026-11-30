@@ -7,8 +7,19 @@ var Dapodik = (function () {
     nisn: ['nisn'],
     jenis_kelamin: ['jk', 'jenis kelamin', 'l/p'],
     tanggal_lahir: ['tanggal lahir', 'tgl lahir', 'tgl. lahir'],
-    kelas_aktif: ['rombel saat ini', 'rombel', 'kelas']
+    kelas_aktif: ['rombel saat ini', 'rombel', 'kelas'],
+    nama_panggilan: ['nama panggilan', 'panggilan'],
+    tempat_lahir: ['tempat lahir'],
+    agama: ['agama'],
+    anak_ke: ['anak ke-berapa', 'anak ke', 'anak ke-', 'anak keberapa'],
+    nama_ayah: ['nama ayah', 'data ayah > nama'],
+    nama_ibu: ['nama ibu', 'nama ibu kandung', 'data ibu > nama'],
+    pekerjaan_ayah: ['pekerjaan ayah', 'data ayah > pekerjaan'],
+    pekerjaan_ibu: ['pekerjaan ibu', 'data ibu > pekerjaan'],
+    alamat: ['alamat', 'alamat jalan'],
+    rt: ['rt'], rw: ['rw'], dusun: ['dusun'], kelurahan: ['kelurahan', 'desa/kelurahan'], kecamatan: ['kecamatan']
   };
+  var DATA_DIRI = ['nisn', 'nama_panggilan', 'tempat_lahir', 'agama', 'anak_ke', 'nama_ayah', 'nama_ibu', 'pekerjaan_ayah', 'pekerjaan_ibu', 'alamat'];
 
   function rapikan(v) { return String(v === undefined || v === null ? '' : v).trim(); }
 
@@ -25,25 +36,57 @@ var Dapodik = (function () {
     return s.slice(0, 10);
   }
 
+  function susunAlamat(a) {
+    var bagian = [a('alamat')];
+    if (a('rt') && a('rw')) bagian.push('RT ' + a('rt') + '/RW ' + a('rw'));
+    [a('dusun'), a('kelurahan'), a('kecamatan')].forEach(function (x) {
+      if (x && bagian.join(' ').toLowerCase().indexOf(x.toLowerCase()) < 0) bagian.push(x);
+    });
+    return bagian.filter(Boolean).join(', ');
+  }
+
+  // Dapodik memakai judul dua baris: "Data Ayah" melebar di atas "Nama", "Pekerjaan", dan seterusnya.
+  function subjudul(utama, bawah) {
+    var grup = '';
+    var lebar = Math.max(utama.length, bawah.length), hasil = [];
+    for (var n = 0; n < lebar; n++) {
+      if (utama[n]) grup = utama[n];
+      hasil.push(/^data (ayah|ibu)/.test(grup) && bawah[n] ? grup.slice(0, grup.indexOf(' ', 5) < 0 ? grup.length : grup.indexOf(' ', 5)) + ' > ' + bawah[n] : '');
+    }
+    return hasil;
+  }
+
   /** Cari baris judul kolom di bawah kop berkas, lalu ubah baris sesudahnya menjadi data murid. */
   function urai(tabel) {
     var peta, awal = -1;
+    var kecil = function (r) { return Array.from(r || [], function (v) { return rapikan(v).toLowerCase(); }); };
     for (var i = 0; i < Math.min(tabel.length, 30) && awal < 0; i++) {
-      var judul = (tabel[i] || []).map(function (v) { return rapikan(v).toLowerCase(); });
+      var judul = kecil(tabel[i]);
       peta = {};
       Object.keys(ALIAS).forEach(function (k) {
         judul.forEach(function (j, n) { if (peta[k] === undefined && ALIAS[k].indexOf(j) >= 0) peta[k] = n; });
       });
-      if (peta.nama_anak !== undefined && (peta.nis !== undefined || peta.nisn !== undefined)) awal = i;
+      if (peta.nama_anak !== undefined && (peta.nis !== undefined || peta.nisn !== undefined)) {
+        awal = i;
+        subjudul(judul, kecil(tabel[i + 1])).forEach(function (j, n) {
+          Object.keys(ALIAS).forEach(function (k) { if (peta[k] === undefined && ALIAS[k].indexOf(j) >= 0) peta[k] = n; });
+        });
+      }
     }
     if (awal < 0) throw new Error('Baris judul tidak ditemukan. Berkas perlu kolom Nama dan NIPD, NIS, atau NISN.');
     return tabel.slice(awal + 1).map(function (r) {
       var ambil = function (k) { return peta[k] === undefined ? '' : r[peta[k]]; };
-      return {
+      var teks = function (k) { return rapikan(ambil(k)); };
+      var murid = {
         nama_anak: rapikan(ambil('nama_anak')), nis: rapikan(ambil('nis')) || rapikan(ambil('nisn')),
         jenis_kelamin: rapikan(ambil('jenis_kelamin')).toUpperCase().charAt(0), tanggal_lahir: tanggal(ambil('tanggal_lahir')),
         kelas_aktif: rapikan(ambil('kelas_aktif'))
       };
+      DATA_DIRI.forEach(function (k) {
+        var v = k === 'alamat' ? susunAlamat(teks) : teks(k);
+        if (v && v !== '-') murid[k] = v;
+      });
+      return murid;
     // Baris nomor kolom atau subjudul tidak punya tanggal lahir maupun nama yang wajar.
     }).filter(function (b) { return b.nama_anak && !/^\d+$/.test(b.nama_anak); });
   }
@@ -148,15 +191,23 @@ var Dapodik = (function () {
     var kelasBaru = siapkan(baris, data);
     var pilihanKelas = data.kelas.map(function (k) { return k.nama_kelas; }).concat(kelasBaru.map(function (k) { return k.nama_kelas; }));
     var sibuk = false;
+    var adaDataDiri = baris.some(function (b) { return DATA_DIRI.some(function (k) { return b[k]; }); });
     var d = UI.el('dialog');
     UI.dialog('Impor data murid', '<p class="catatan">' + baris.length + ' baris terbaca dan dikelompokkan menurut rombel. Centang data ganda hanya bila datanya ingin diperbarui.</p>' +
-      '<label class="saklar"><input type="checkbox" class="imp-ortu" checked> Buatkan akun orang tua otomatis</label><div class="imp-daftar"></div><p class="imp-ringkas" role="status"></p>',
+      '<label class="saklar"><input type="checkbox" class="imp-ortu" checked> Buatkan akun orang tua otomatis</label>' +
+      (adaDataDiri ? '<label class="saklar"><input type="checkbox" class="imp-lengkapi" checked> Lengkapi data diri murid yang sudah ada</label>' : '') + '<div class="imp-daftar"></div><p class="imp-ringkas" role="status"></p>',
       function () { return kirim(); }, 'Masukkan');
     d.classList.add('lebar');
     d.addEventListener('close', function () { d.classList.remove('lebar'); }, { once: true });
     d.oncancel = function (e) { if (sibuk) e.preventDefault(); };
     var daftar = d.querySelector('.imp-daftar'), tombol = d.querySelector('.aksi button.tbl:not(.polos)');
-    var ortu = d.querySelector('.imp-ortu');
+    var ortu = d.querySelector('.imp-ortu'), saklarLengkapi = d.querySelector('.imp-lengkapi');
+
+    // Murid ganda yang tidak dicentang tetap bisa menerima data diri dari berkas.
+    function dilengkapi() {
+      if (!saklarLengkapi || !saklarLengkapi.checked) return [];
+      return baris.filter(function (b) { return b.status === 'ganda' && !b.pilih && DATA_DIRI.some(function (k) { return b[k]; }); });
+    }
 
     function barisHtml(b) {
       var l = lencana(b), mati = b.status === 'salah' || (b.status === 'ganda' && !b.bisaPerbarui);
@@ -187,12 +238,13 @@ var Dapodik = (function () {
     function ringkas() {
       var n = terpilih().length;
       var tanpaKelas = terpilih().filter(function (b) { return !b.tujuan; }).length;
-      var lewat = baris.filter(function (b) { return b.status === 'ganda' && !b.pilih; }).length;
+      var lengkapi = dilengkapi().length;
+      var lewat = baris.filter(function (b) { return b.status === 'ganda' && !b.pilih; }).length - lengkapi;
       var rusak = baris.filter(function (b) { return b.status === 'salah'; }).length;
-      d.querySelector('.imp-ringkas').textContent = n + ' murid akan dimasukkan · ' + lewat + ' data ganda dilewati' +
+      d.querySelector('.imp-ringkas').textContent = n + ' murid akan dimasukkan · ' + (lengkapi ? lengkapi + ' dilengkapi data dirinya · ' : '') + lewat + ' data ganda dilewati' +
         (rusak ? ' · ' + rusak + ' baris bermasalah' : '') + (tanpaKelas ? ' · pilih kelas untuk ' + tanpaKelas + ' murid' : '');
-      tombol.textContent = 'Masukkan ' + n + ' murid' + (ortu.checked ? ' + akun ortu' : '');
-      tombol.disabled = !n || !!tanpaKelas;
+      tombol.textContent = !n && lengkapi ? 'Lengkapi ' + lengkapi + ' data diri' : 'Masukkan ' + n + ' murid' + (ortu.checked ? ' + akun ortu' : '');
+      tombol.disabled = (!n && !lengkapi) || !!tanpaKelas;
     }
 
     daftar.onchange = function (e) {
@@ -206,10 +258,11 @@ var Dapodik = (function () {
       gambar();
     };
     ortu.onchange = ringkas;
+    if (saklarLengkapi) saklarLengkapi.onchange = ringkas;
 
     // Dikirim bertahap agar satu permintaan tidak melewati batas waktu Apps Script.
     function kirim() {
-      var siap = terpilih(), total = { baru: 0, diperbarui: 0, dilewati: 0, kelas_dibuat: [], gagal: [], akun: [] };
+      var siap = terpilih().concat(dilengkapi()), total = { baru: 0, diperbarui: 0, dilengkapi: 0, dilewati: 0, kelas_dibuat: [], gagal: [], akun: [] };
       var buatOrtu = ortu.checked ? 'YA' : '';
       sibuk = true;
       d.querySelector('[data-tutup]').disabled = true;
@@ -218,9 +271,12 @@ var Dapodik = (function () {
         rantai = rantai.then(function () {
           return API.panggil('saveImporSiswa', {
             buat_ortu: buatOrtu,
-            kelas_baru: kelasBaru.filter(function (k) { return potong.some(function (b) { return b.tujuan === k.nama_kelas; }); }),
+            kelas_baru: kelasBaru.filter(function (k) { return potong.some(function (b) { return b.pilih && b.tujuan === k.nama_kelas; }); }),
             baris: potong.map(function (b) {
-              return { nis: b.nis, nama_anak: b.nama_anak, jenis_kelamin: b.jenis_kelamin, tanggal_lahir: b.tanggal_lahir, kelas_aktif: b.tujuan, perbarui: b.status === 'ganda' };
+              var kirimBaris = { nis: b.nis, nama_anak: b.nama_anak, jenis_kelamin: b.jenis_kelamin, tanggal_lahir: b.tanggal_lahir, kelas_aktif: b.tujuan,
+                perbarui: b.status === 'ganda' && b.pilih, lengkapi: b.status === 'ganda' && !b.pilih };
+              DATA_DIRI.forEach(function (k) { if (b[k]) kirimBaris[k] = b[k]; });
+              return kirimBaris;
             })
           }, 'Mengimpor ' + Math.min(mulai + 15, siap.length) + ' dari ' + siap.length + ' murid').then(function (h) {
             Object.keys(total).forEach(function (k) { total[k] = Array.isArray(total[k]) ? total[k].concat(h[k]) : total[k] + h[k]; });
@@ -241,7 +297,7 @@ var Dapodik = (function () {
 
   function laporan(h, putus) {
     UI.dialog('Hasil impor', (putus ? '<p class="peringatan">Impor terhenti di tengah jalan. Unggah berkas yang sama lagi; yang sudah masuk akan ditandai data ganda.</p>' : '') +
-      '<p>' + h.baru + ' murid baru, ' + h.diperbarui + ' diperbarui, ' + h.dilewati + ' dilewati.</p>' +
+      '<p>' + h.baru + ' murid baru, ' + h.diperbarui + ' diperbarui, ' + h.dilengkapi + ' dilengkapi data dirinya, ' + h.dilewati + ' dilewati.</p>' +
       (h.kelas_dibuat.length ? '<p>Kelas baru: ' + UI.esc(h.kelas_dibuat.join(', ')) + '. Tetapkan wali kelasnya di menu Kelas.</p>' : '') +
       (h.akun.length ? '<p>' + h.akun.length + ' akun orang tua dibuat. Daftar loginnya ada di menu Siswa.</p>' : '') +
       (h.gagal.length ? '<p><strong>' + h.gagal.length + ' gagal:</strong></p><ul>' + h.gagal.map(function (g) { return '<li>' + UI.esc(g) + '</li>'; }).join('') + '</ul>' : ''),
@@ -252,7 +308,7 @@ var Dapodik = (function () {
   function kartu(halaman, data, setelah) {
     var k = document.createElement('section');
     k.className = 'kartu';
-    k.innerHTML = '<h2>Excel Dapodik</h2><p>Impor menerima .xlsx, .xls, atau .csv. Judul atau kop di atas tabel dilewati otomatis. Kolom yang dibaca: Nama, NIPD/NIS/NISN, JK, Tanggal Lahir, Rombel.</p>' +
+    k.innerHTML = '<h2>Excel Dapodik</h2><p>Impor menerima .xlsx, .xls, atau .csv. Judul atau kop di atas tabel dilewati otomatis. Kolom yang dibaca: Nama, NIPD/NIS/NISN, JK, Tempat dan Tanggal Lahir, Agama, Anak ke-, nama dan pekerjaan Ayah/Ibu, Alamat, Rombel.</p>' +
       '<div class="baris-aksi"><label class="tbl">Impor berkas<input type="file" class="berkas" accept=".xlsx,.xls,.csv"></label><button type="button" class="tbl polos ekspor">Ekspor data murid</button></div>';
     halaman.appendChild(k);
     k.querySelector('.ekspor').onclick = function () { ekspor(data); };
