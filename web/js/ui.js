@@ -1,4 +1,4 @@
-var VERSI_WEB = '2.4';
+var VERSI_WEB = '2.6';
 
 // Setiap modul mendaftarkan halamannya di sini: Halaman.nama(wadah, ctx).
 var Halaman = {};
@@ -117,10 +117,15 @@ var UI = (function () {
     });
   }
 
-  function cetak(html) {
-    el('cetak').innerHTML = html;
-    var gambar = Array.from(el('cetak').querySelectorAll('img'));
-    Promise.all(gambar.map(function (g) { return g.decode().catch(function () {}); })).then(function () { window.print(); });
+  /** siapkan(wadah) opsional dijalankan setelah gambar siap, sebelum jendela cetak dibuka. */
+  function cetak(html, siapkan) {
+    var wadah = el('cetak');
+    wadah.innerHTML = html;
+    var gambar = Array.from(wadah.querySelectorAll('img'));
+    Promise.all(gambar.map(function (g) { return g.decode().catch(function () {}); }).concat(siapkan && document.fonts ? [document.fonts.ready] : [])).then(function () {
+      if (siapkan) siapkan(wadah);
+      window.print();
+    });
   }
 
   // Pustaka Excel baru diunduh saat dibutuhkan.
