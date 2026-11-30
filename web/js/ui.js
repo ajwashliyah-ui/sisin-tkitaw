@@ -1,4 +1,4 @@
-var VERSI_WEB = '2.6';
+var VERSI_WEB = '2.9';
 
 // Setiap modul mendaftarkan halamannya di sini: Halaman.nama(wadah, ctx).
 var Halaman = {};
