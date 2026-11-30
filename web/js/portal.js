@@ -1,7 +1,7 @@
 /** Kerangka Guru dan Orang Tua, plus halaman Tumbuh, Diskusi, dan ringkasan tips. */
 var Portal = (function () {
   var MENU = {
-    GURU: [['harian', 'Harian'], ['hadir', 'Hadir'], ['asesmen', 'Asesmen'], ['tumbuh', 'Tumbuh'], ['kaih', '7 KAIH'], ['rapor', 'Rapor'], ['naik', 'Naik Kelas'], ['ulasan', 'Diskusi']],
+    GURU: [['harian', 'Harian'], ['hadir', 'Hadir'], ['asesmen', 'Asesmen'], ['tumbuh', 'Tumbuh'], ['kaih', '7 KAIH'], ['rapor', 'Rapor'], ['capaian', 'Capaian'], ['naik', 'Naik Kelas'], ['ulasan', 'Diskusi']],
     ORTU: [['harian', 'Hari Ini'], ['tumbuh', 'Tumbuh'], ['kaih', '7 KAIH'], ['karya', 'Karya'], ['rapor', 'Rapor'], ['ulasan', 'Diskusi']]
   };
 
