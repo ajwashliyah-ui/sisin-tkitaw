@@ -18,6 +18,10 @@ var Ikon = (function () {
     hadir: bentuk('M4 7h24v21H4Z', KRIM) + bentuk('M4 7h24v6H4Z', BATA) + garis('M10 4v6M22 4v6') + wajah(16, 18.5),
     // Pensil
     asesmen: bentuk('M10 4h12v19l-6 7-6-7Z', EMAS) + bentuk('M10 4h12v5H10Z', PIPI) + bentuk('M13 26.5l3 3.5 3-3.5Z', G) + wajah(16, 15),
+    // Piagam dengan pita
+    capaian: bentuk('M12 20l-3 10 5-2.5 3 3.5 1-9Z', BATA) + bentuk('M20 20l3 10-5-2.5-3 3.5-1-9Z', BATA) + bentuk('M5 13a11 11 0 1 0 22 0a11 11 0 1 0-22 0Z', EMAS) + wajah(16, 12.5),
+    // Palet lukis
+    ekskul: bentuk('M16 4C8 4 3 9 3 16s6 12 12 12c3 0 3-2 2.500-4s1-3 3.500-3h4c3 0 4-2 4-5 0-7-6-12-13-12Z', KRIM) + bentuk('M7 12a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0Z', BATA) + bentuk('M15 8.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0Z', EMAS) + bentuk('M22 13a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0-5 0Z', HIJAU) + wajah(12, 19),
     // Tunas dalam pot
     tumbuh: garis('M16 17V9') + bentuk('M16 11Q9 2 4 6Q7 14 16 11Z', TUA) + bentuk('M16 10Q21 1 28 4Q26 13 16 10Z', HIJAU) + bentuk('M7 17h18l-2.5 12h-13Z', BATA) + wajah(16, 21.5),
     // Matahari untuk kebiasaan harian
